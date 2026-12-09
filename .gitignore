@@ -1,0 +1,13 @@
+.gradle/
+**/build/
+local.properties
+*.jks
+*.p12
+*.keystore
+*.pfx
+signing.properties
+key.properties
+.env
+.env.*
+!.env.example
+.idea/

@@ -1,0 +1,10 @@
+<resources>
+    <style name="TogetherTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:colorAccent">#96536C</item>
+        <item name="android:windowBackground">#FFF8F0</item>
+        <item name="android:statusBarColor">#6B4E71</item>
+        <item name="android:navigationBarColor">#6B4E71</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>
