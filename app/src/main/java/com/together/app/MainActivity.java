@@ -214,7 +214,7 @@ public final class MainActivity extends Activity {
         header.addView(heart, new LinearLayout.LayoutParams(dp(30), dp(30)));
         TextView brand = label(" Together", 23, true);
         header.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
-        connection = label(repo.room().equals("local") ? "Local preview" : "", 12, true);
+        connection = label(Repository.LOCAL_ROOM.equals(repo.room()) ? "Local preview" : "", 12, true);
         header.addView(connection);
         typing = null;
         nav.setVisibility(View.GONE);
@@ -282,21 +282,18 @@ public final class MainActivity extends Activity {
             add(hero, label("Share how your day is going, leave a voice note, or send a little love.", 16, false), 6);
             add(content, hero, 20);
             add(content, button("Connect to Supabase", pink, this::configure), 15);
-            add(content, button("Try on this phone", lavender, () -> {
-                repo.prefs.edit().putString("uid", "local").putString("room", "local").apply();
-                render();
-                refresh();
-            }), 8);
+            add(content, button("Try on this phone", lavender, this::enterPreview), 8);
             return;
         }
         if (repo.user().isEmpty()) {
-            heading("Welcome, love", "Sign in to your private space.");
+            heading("Welcome, love", "Sign in to share between two phones.");
             EditText email = field("Email address", 33);
             EditText password = field("Password", 129);
             add(content, email, 18);
             add(content, password, 8);
             add(content, button("Sign in", pink, () -> authenticate(email, password, false)), 12);
             add(content, button("Create account", lavender, () -> authenticate(email, password, true)), 8);
+            add(content, button("Try on this phone", paper, this::enterPreview), 8);
             add(content, button("Change connection", paper, this::configure), 8);
         } else {
             heading("Find your person", "Start your space or enter your partner’s invite.");
@@ -308,6 +305,11 @@ public final class MainActivity extends Activity {
             add(content, button("Create our space", lavender, () -> pair(null)), 8);
             add(content, button("Log out", paper, this::logout), 8);
         }
+    }
+
+    private void enterPreview() {
+        hideKeyboard();
+        work(repo::enterPreview, () -> { render(); refresh(); });
     }
 
     private void configure() {
@@ -336,10 +338,34 @@ public final class MainActivity extends Activity {
         String pass = password.getText().toString();
         if (!address.contains("@") || pass.length() < 8) { say("Enter an email and a password of 8 or more characters"); return; }
         hideKeyboard();
+        LinearLayout form = content;
+        setFormEnabled(form, false);
         work(() -> {
-            if (repo.backend.authenticate(address, pass, signup)) readRoom(repo.backend.rpc("my_room", new JSONObject()));
-            else main.post(() -> say("Check your email, then sign in"));
-        }, () -> { render(); refresh(); });
+            try {
+                boolean signedIn = repo.backend.authenticate(address, pass, signup);
+                if (signedIn) readRoom(repo.backend.rpc("my_room", new JSONObject()));
+                main.post(() -> {
+                    if (isDestroyed()) return;
+                    if (signedIn) { render(); refresh(); }
+                    else say("Check your email, then sign in");
+                });
+            } catch (Backend.SignupEmailException error) {
+                main.post(() -> {
+                    if (isDestroyed() || isFinishing() || locked || !repo.user().isEmpty()) return;
+                    new AlertDialog.Builder(this).setTitle(error.getMessage())
+                            .setMessage("If you have a confirmed account, sign in with your email and password. "
+                                    + "For a new account, the project owner can create a confirmed user in Supabase under Authentication → Users.")
+                            .setPositiveButton("Back to sign in", null)
+                            .setNeutralButton("Try on this phone", (d, w) -> enterPreview()).show();
+                });
+            } finally {
+                main.post(() -> setFormEnabled(form, true));
+            }
+        }, null);
+    }
+
+    private void setFormEnabled(LinearLayout form, boolean enabled) {
+        for (int i = 0; i < form.getChildCount(); i++) form.getChildAt(i).setEnabled(enabled);
     }
 
     private void readRoom(String json) throws Exception {
@@ -383,7 +409,7 @@ public final class MainActivity extends Activity {
             boolean offline = failed;
             main.post(() -> {
                 loading = false;
-                if (locked || isDestroyed() || repo.room().isEmpty()) return;
+                if (locked || isDestroyed() || !room.equals(repo.room())) return;
                 long read = Repository.serverTime(latest.optString("read_until"));
                 StringBuilder version = new StringBuilder(latest.optString("partner") + latest.optString("anniversary")
                         + latest.optInt("retention_days") + (tab == 1 ? read : 0));
@@ -410,7 +436,7 @@ public final class MainActivity extends Activity {
                                 .setInterpolator(new android.view.animation.OvershootInterpolator(.7f)).start();
                     }
                 }
-                connection.setText(offline ? "Sync pending" : repo.room().equals("local") ? "Local preview" : "");
+                connection.setText(offline ? "Sync pending" : Repository.LOCAL_ROOM.equals(repo.room()) ? "Local preview" : "");
                 if (typing != null) typing.setText(Repository.serverTime(latest.optString("typing_until")) >
                         System.currentTimeMillis() ? partner() + " is typing…" : "");
                 if (active && tab == 1 && !recent.isEmpty() && recent.get(0).created > lastRead) {
@@ -959,13 +985,11 @@ public final class MainActivity extends Activity {
     }
 
     private void logout() {
-        new AlertDialog.Builder(this).setTitle(repo.backend.enabled() ? "Log out?" : "Exit preview?")
-                .setMessage("This clears cached content and unsent items from this phone.")
-                .setNegativeButton("Cancel", null).setPositiveButton("Continue", (d, w) -> work(() -> {
-                    String url = repo.prefs.getString("url", ""), publicKey = repo.prefs.getString("key", "");
-                    repo.clear();
-                    if (!url.isEmpty()) repo.prefs.edit().putString("url", url).putString("key", publicKey).apply();
-                }, () -> {
+        boolean preview = Repository.LOCAL_ROOM.equals(repo.room());
+        new AlertDialog.Builder(this).setTitle(preview ? "Exit preview?" : "Log out?")
+                .setMessage(preview ? "This clears your preview messages and media from this phone."
+                        : "This clears cached content and unsent items from this phone.")
+                .setNegativeButton("Cancel", null).setPositiveButton("Continue", (d, w) -> work(repo::clear, () -> {
                     SyncJob.cancel(this);
                     events = Collections.emptyList();
                     revision = "";

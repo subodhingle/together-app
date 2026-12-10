@@ -10,6 +10,7 @@ import java.util.*;
 import org.json.*;
 
 public final class Repository {
+    public static final String LOCAL_ROOM = "local";
     public static final java.util.concurrent.ExecutorService IO = java.util.concurrent.Executors.newSingleThreadExecutor();
     private static Repository instance;
     public final Backend backend;
@@ -32,6 +33,12 @@ public final class Repository {
     public String room() { return prefs.getString("room", ""); }
     public String user() { return prefs.getString("uid", ""); }
     public List<Event> recent(int limit) { return cache.events().recent(room(), limit); }
+
+    public void enterPreview() {
+        if (room().isEmpty() && user().isEmpty()) {
+            prefs.edit().putString("uid", LOCAL_ROOM).putString("room", LOCAL_ROOM).apply();
+        }
+    }
 
     public static boolean validInvite(String code) { return code != null && code.matches("[0-9]{6}"); }
 
@@ -57,9 +64,18 @@ public final class Repository {
     }
 
     public void clear() {
-        cache.clearAllTables();
-        removeMedia(new File(context.getFilesDir(), "media"), Long.MAX_VALUE);
-        prefs.edit().clear().apply();
+        File media = new File(context.getFilesDir(), "media");
+        if (LOCAL_ROOM.equals(room())) {
+            cache.events().deleteRoom(LOCAL_ROOM);
+            removeMedia(new File(media, LOCAL_ROOM), Long.MAX_VALUE);
+        } else {
+            cache.clearAllTables();
+            removeMedia(media, Long.MAX_VALUE);
+        }
+        String url = prefs.getString("url", ""), publicKey = prefs.getString("key", "");
+        SharedPreferences.Editor reset = prefs.edit().clear();
+        if (!url.isEmpty()) reset.putString("url", url).putString("key", publicKey);
+        reset.apply();
     }
 
     private void removeMedia(File directory, long cutoff) {

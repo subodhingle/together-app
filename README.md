@@ -12,7 +12,7 @@ Together is a lightweight Android app for two people to share daily updates, cha
 
 ## Run locally
 
-Install JDK 17 and Android SDK Platform 34, then open the repository in Android Studio and run the `app` configuration. Select **Try on this phone** to explore the app with local data.
+Install JDK 17 and Android SDK Platform 34, then open the repository in Android Studio and run the `app` configuration. Select **Try on this phone** on the welcome or sign-in screen to explore on one phone without an account. To switch to sharing, choose **Settings → Exit preview**. This deletes the preview content and restores your saved connection.
 
 From the repository root on Windows:
 
@@ -34,9 +34,11 @@ Both phones need the same Supabase project and separate accounts.
 
 1. Create a Free project in the [Supabase dashboard](https://supabase.com/dashboard). Check the [plan limits](https://supabase.com/pricing) if you expect to share a lot of media.
 2. In the project SQL Editor, run [`supabase/schema.sql`](supabase/schema.sql) once. It creates the room and event tables, row-level security policies, and a private media bucket.
-3. Create two confirmed accounts in **Authentication → Users**. For a private installation, turn off public sign-ups and anonymous sign-ins.
+3. To set up two people without sending email, open **Authentication → Users → Add user → Create new user**. For each person, enter their email address and a distinct password of at least eight characters, then select **Auto Confirm User**. Anyone who already has a confirmed account can use their existing password.
 4. On each phone, choose **Connect to Supabase** and enter the project HTTPS URL and its **publishable key**. Keep administrative keys and database credentials on the server.
 5. Sign in on both phones. On the first phone, choose **Create our space** and **Invite your partner**. On the other phone, enter the code or scan a saved image of the QR. The invite expires after 10 minutes.
+
+If **Create account** reports an email limit, use **Sign in** with a confirmed account from step 3. Supabase's built-in sender accepts project-team addresses and limits delivery to two emails per project per hour. For public email sign-up, configure a sender through [Supabase's custom SMTP settings](https://supabase.com/docs/guides/auth/auth-smtp). For a private installation, you can turn off public sign-ups and anonymous sign-ins after creating the two accounts.
 
 ### Optional media cleanup
 

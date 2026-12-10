@@ -2,6 +2,7 @@ package com.together.app.network;
 
 import android.content.SharedPreferences;
 import com.together.app.data.Event;
+import com.together.app.data.Repository;
 import java.io.File;
 import java.io.IOException;
 import okhttp3.*;
@@ -21,7 +22,9 @@ public final class Backend {
         return result;
     }
 
-    public boolean enabled() { return !prefs.getString("url", "").isEmpty(); }
+    public boolean enabled() {
+        return !Repository.LOCAL_ROOM.equals(prefs.getString("room", "")) && !prefs.getString("url", "").isEmpty();
+    }
 
     public String request(String method, String path, RequestBody body, String prefer) throws Exception {
         Request request = build(method, path, body, prefer);
@@ -37,7 +40,8 @@ public final class Backend {
         }
     }
 
-    private Request build(String method, String path, RequestBody body, String prefer) {
+    private Request build(String method, String path, RequestBody body, String prefer) throws IOException {
+        if (!enabled()) throw new IOException("Sharing is unavailable in local preview.");
         String key = prefs.getString("key", "");
         Request.Builder builder = new Request.Builder().url(prefs.getString("url", "") + path)
                 .method(method, body).header("apikey", key);
@@ -51,11 +55,29 @@ public final class Backend {
         String body = response.body() == null ? "" : response.body().string();
         if (response.isSuccessful()) return body;
         String message = "Service returned " + response.code();
+        String code = "";
         try {
             JSONObject json = new JSONObject(body);
             message = json.optString("msg", json.optString("message", message));
-        } catch (Exception ignored) { }
+            code = json.optString("error_code", json.optString("code"));
+        } catch (org.json.JSONException ignored) { }
+        if (response.request().url().encodedPath().equals("/auth/v1/signup")) {
+            String problem = signupEmailProblem(code, message);
+            if (problem != null) throw new SignupEmailException(problem);
+        }
         throw new IOException(message);
+    }
+
+    static String signupEmailProblem(String code, String message) {
+        if ("over_email_send_rate_limit".equals(code) || "email rate limit exceeded".equalsIgnoreCase(message))
+            return "Signup email limit reached";
+        if ("email_address_not_authorized".equals(code) || "Email address not authorized".equalsIgnoreCase(message))
+            return "Signup email unavailable for this address";
+        return null;
+    }
+
+    public static final class SignupEmailException extends IOException {
+        private SignupEmailException(String message) { super(message); }
     }
 
     public String json(String method, String path, JSONObject body, String prefer) throws Exception {

@@ -20,6 +20,7 @@ public abstract class Cache extends RoomDatabase {
         List<Event> recent(String room, int limit);
         @Query("SELECT * FROM Event WHERE room = :room AND pending = 1 ORDER BY created, id")
         List<Event> pending(String room);
+        @Query("DELETE FROM Event WHERE room = :room") void deleteRoom(String room);
         @Query("DELETE FROM Event WHERE room = :room AND pending = 0 AND kind IN ('photo','voice','video') AND created < :cutoff")
         void expire(String room, long cutoff);
     }
