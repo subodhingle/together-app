@@ -13,6 +13,32 @@ import com.google.zxing.*;
 public final class MediaFiles {
     private MediaFiles() { }
 
+    public static void saveCapture(Context context, File source, File target, int effect) throws Exception {
+        com.bumptech.glide.RequestManager loader = com.bumptech.glide.Glide.with(context.getApplicationContext());
+        com.bumptech.glide.request.FutureTarget<Bitmap> request = loader.asBitmap().load(source)
+                .disallowHardwareConfig().fitCenter().diskCacheStrategy(com.bumptech.glide.load.engine.DiskCacheStrategy.NONE)
+                .skipMemoryCache(true).submit(1600, 1600);
+        Bitmap filtered = null;
+        try (OutputStream output = new FileOutputStream(target)) {
+            Bitmap image = request.get();
+            if (effect != 0) {
+                filtered = Bitmap.createBitmap(image.getWidth(), image.getHeight(), Bitmap.Config.ARGB_8888);
+                Paint paint = new Paint();
+                paint.setColorFilter(CameraActivity.filter(effect));
+                new Canvas(filtered).drawBitmap(image, null, new Rect(0, 0, image.getWidth(), image.getHeight()), paint);
+                image = filtered;
+            }
+            if (!image.compress(Bitmap.CompressFormat.JPEG, 80, output)) throw new IOException("Cannot save photo");
+        } catch (Exception error) {
+            target.delete();
+            throw error;
+        } finally {
+            if (filtered != null) filtered.recycle();
+            loader.clear(request);
+            source.delete();
+        }
+    }
+
     public static void prepare(Context context, Uri uri, File target, boolean video) throws Exception {
         try {
             if (video) {

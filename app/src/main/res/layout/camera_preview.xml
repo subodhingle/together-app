@@ -1,0 +1,10 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
+    android:padding="16dp" android:background="#211922">
+    <ImageView android:id="@+id/preview" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:scaleType="fitCenter" android:contentDescription="Filtered photo preview"/>
+    <Spinner android:id="@+id/effect" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:background="#FFF8F0" android:minHeight="48dp" android:contentDescription="Photo filter"/>
+    <Button android:id="@+id/share_photo" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:minHeight="48dp" android:text="Send photo"/>
+</LinearLayout>

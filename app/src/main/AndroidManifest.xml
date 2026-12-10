@@ -8,6 +8,11 @@
     <application android:label="Together" android:icon="@drawable/heart" android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction"
         android:usesCleartextTraffic="false" android:theme="@style/TogetherTheme">
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.camera"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/camera_paths"/>
+        </provider>
+        <activity android:name=".media.CameraActivity" android:exported="false"/>
         <service android:name=".network.SyncJob" android:exported="true"
             android:permission="android.permission.BIND_JOB_SERVICE"/>
         <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">

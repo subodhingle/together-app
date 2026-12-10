@@ -461,6 +461,8 @@ public final class MainActivity extends Activity {
         add(hero, label(days < 0 ? "Our little world" : days + (days == 1 ? " day together" : " days together"), 28, true), 0);
         TextView nudge = button("♡  Thinking of you", paper, () -> send("nudge", ""));
         nudge.setOnClickListener(v -> { pulse(v); send("nudge", ""); });
+        add(hero, button(anniversary.isEmpty() ? "Set our anniversary" : "Our anniversary · " + anniversary,
+                paper, this::anniversary), 6);
         add(hero, nudge, 9);
         add(content, hero, 15);
         if (repo.backend.enabled() && info.isNull("partner")) add(content, button("Invite your partner", lavender, this::invite), 8);
@@ -562,7 +564,12 @@ public final class MainActivity extends Activity {
         typing = label("", 13, false);
         add(dock, typing, 0);
         LinearLayout tools = new LinearLayout(this);
-        cell(tools, button("Photo", paper, () -> pick("image/*", 1)));
+        cell(tools, button("Photo", paper, () -> new AlertDialog.Builder(this).setTitle("Share a photo")
+                .setItems(new String[]{"Camera & filters", "Choose from phone"}, (dialog, index) -> {
+                    if (index == 0) startActivityForResult(new Intent(this, com.together.app.media.CameraActivity.class)
+                            .putExtra("room", repo.room()), 4);
+                    else pick("image/*", 1);
+                }).show()));
         cell(tools, button("Video", paper, () -> pick("video/mp4", 2)));
         cell(tools, button(recorder == null ? "Voice" : "Finish", paper, this::voice));
         cell(tools, button("Stickers", lavender, this::stickers));
@@ -624,8 +631,14 @@ public final class MainActivity extends Activity {
             boolean mine = repo.user().equals(event.sender);
             LinearLayout bubble = card(mine ? pink : paper);
             if (event.hasMedia()) add(bubble, tile(event), 0);
-            else add(bubble, label("nudge".equals(event.kind) ? "♥  Thinking of you" : Privacy.open(event.body, key),
-                    17, false), 0);
+            else {
+                String body = Privacy.open(event.body, key);
+                int sticker = "text".equals(event.kind) ? Arrays.asList(STICKERS).indexOf(body) : -1;
+                if (sticker >= 0) {
+                    ImageView image = stickerImage(sticker);
+                    bubble.addView(image, new LinearLayout.LayoutParams(dp(88), dp(88)));
+                } else add(bubble, label("nudge".equals(event.kind) ? "♥  Thinking of you" : body, 17, false), 0);
+            }
             Set<String> emojis = reactions.get(event.id);
             String receipt = event.pending ? " · Queued" : mine && read >= event.created ? " · Read" : "";
             add(bubble, label(time(event.created) + receipt + (emojis == null ? "" : "   " + TextUtils.join(" ", emojis)),
@@ -650,11 +663,40 @@ public final class MainActivity extends Activity {
         android.animation.ObjectAnimator.ofFloat(target, "scaleY", 1f, 1.12f, 1f).setDuration(320).start();
     }
 
+    private static final String[] STICKERS = {"❤️", "😚", "🥰", "💌", "😍", "🫶", "💋", "🌹", "💕", "💖",
+            "😘", "😊", "🌙", "☀️", "🧸", "🥺", "🍓", "💞", "✨", "🤗"};
+    private static final int[] ART = {R.drawable.noto_2764, R.drawable.noto_1f61a, R.drawable.noto_1f970,
+            R.drawable.noto_1f48c, R.drawable.noto_1f60d, R.drawable.noto_1faf6, R.drawable.noto_1f48b,
+            R.drawable.noto_1f339, R.drawable.noto_1f495, R.drawable.noto_1f496, R.drawable.noto_1f618,
+            R.drawable.noto_1f60a, R.drawable.noto_1f319, R.drawable.noto_2600, R.drawable.noto_1f9f8,
+            R.drawable.noto_1f97a, R.drawable.noto_1f353, R.drawable.noto_1f49e, R.drawable.noto_2728, R.drawable.noto_1f917};
+
+    private ImageView stickerImage(int index) {
+        ImageView image = new ImageView(this);
+        image.setImageResource(ART[index]);
+        image.setContentDescription(STICKERS[index]);
+        return image;
+    }
+
     private void stickers() {
-        String[] choices = {"❤️", "😚", "🥰", "💌", "😍", "🫶", "💋", "🌹", "💕", "💖", "😘", "😊", "🌙",
-                "☀️", "🧸", "🥺", "🍓", "💞", "✨", "🤗"};
-        new AlertDialog.Builder(this).setTitle("Send a sticker").setItems(choices,
-                (d, i) -> send("text", choices[i])).show();
+        ScrollView scrollBox = new ScrollView(this);
+        LinearLayout grid = column();
+        scrollBox.addView(grid);
+        AlertDialog picker = new AlertDialog.Builder(this).setTitle("Google Noto stickers").setView(scrollBox)
+                .setNegativeButton("Cancel", null).create();
+        for (int i = 0; i < STICKERS.length; i += 4) {
+            LinearLayout row = new LinearLayout(this);
+            grid.addView(row);
+            for (int j = i; j < Math.min(i + 4, STICKERS.length); j++) {
+                final int index = j;
+                ImageView image = stickerImage(index);
+                image.setPadding(dp(6), dp(6), dp(6), dp(6));
+                image.setFocusable(true);
+                image.setOnClickListener(v -> { if (send("text", STICKERS[index])) picker.dismiss(); });
+                row.addView(image, new LinearLayout.LayoutParams(0, dp(64), 1));
+            }
+        }
+        picker.show();
     }
 
 
@@ -807,6 +849,16 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == 4 && result == RESULT_OK && data != null) {
+            File capture = new File(new File(getCacheDir(), "camera"), data.getStringExtra("file"));
+            if (repo.room().isEmpty() || !repo.room().equals(data.getStringExtra("room"))) { capture.delete(); return; }
+            Event event = repo.draft("photo", "");
+            work(() -> {
+                MediaFiles.saveCapture(this, capture, repo.file(event), data.getIntExtra("filter", 0));
+                repo.save(event);
+            }, this::refresh);
+            return;
+        }
         if (result != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         if (request == 3) {
@@ -926,6 +978,7 @@ public final class MainActivity extends Activity {
     private void saveSettings(String date, int days) {
         if (!repo.backend.enabled()) {
             repo.prefs.edit().putString("anniversary", date).apply();
+            render();
             return;
         }
         work(() -> repo.backend.rpc("room_settings", Backend.fields("day", date, "days", days)), this::refresh);
