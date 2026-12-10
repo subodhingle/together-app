@@ -3,14 +3,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src https://kxhmkvfcygingfodaoem.supabase.co; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>Return to Together</title>
-<script defer src="./confirmation.js"></script>
+<script defer src="./confirmation.js?v=2"></script>
 <style>
   body { max-width: 30rem; padding: 2rem; margin: 10vh auto; background: #fff8f0; color: #483346; font: 1.1rem/1.6 system-ui,sans-serif; }
 </style>
 <main>
   <h1>Return to Together</h1>
   <p id="message">Open Together on your phone and sign in with your email and Together password.</p>
+  <form id="reset" hidden>
+    <label for="password">New Together password (at least 8 characters)</label>
+    <input id="password" type="password" autocomplete="new-password" minlength="8" required>
+    <button type="submit">Save new password</button>
+    <p id="status" role="status"></p>
+  </form>
 </main>
 </html>
