@@ -66,7 +66,27 @@ public final class CameraActivity extends Activity {
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request != 1) return;
-        if (result != RESULT_OK || capture == null || capture.length() == 0) { finish(); return; }
+        if (result != RESULT_OK || capture == null) { finish(); return; }
+        if (capture.length() == 0) {
+            // Some camera apps return the image instead of filling EXTRA_OUTPUT.
+            try {
+                Uri returned = data == null ? null : data.getData();
+                if (returned != null && "content".equals(returned.getScheme())
+                        && !(getPackageName() + ".camera").equals(returned.getAuthority())) {
+                    MediaFiles.prepare(this, returned, capture, false);
+                } else {
+                    Bitmap thumbnail = data == null ? null : data.getParcelableExtra("data");
+                    if (thumbnail == null) throw new IOException();
+                    try (java.io.FileOutputStream out = new java.io.FileOutputStream(capture)) {
+                        if (!thumbnail.compress(Bitmap.CompressFormat.JPEG, 95, out)) throw new IOException();
+                    }
+                }
+            } catch (Exception error) {
+                Toast.makeText(this, "Camera returned no usable photo. Try Attach → Photo.", Toast.LENGTH_LONG).show();
+                finish();
+                return;
+            }
+        }
         captured = true;
         preview();
     }
@@ -85,6 +105,10 @@ public final class CameraActivity extends Activity {
             }
         });
         findViewById(R.id.share_photo).setOnClickListener(v -> {
+            if (image.getDrawable() == null) {
+                Toast.makeText(this, "Wait for the preview, or go back and retake the photo.", Toast.LENGTH_SHORT).show();
+                return;
+            }
             Intent result = new Intent().putExtra("file", capture.getName())
                     .putExtra("filter", effects.getSelectedItemPosition())
                     .putExtra("room", getIntent().getStringExtra("room"));

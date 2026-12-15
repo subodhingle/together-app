@@ -55,6 +55,7 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         repo = Repository.open(this);
+        tab = state == null ? (getIntent().getBooleanExtra("openChat", false) ? 1 : 0) : state.getInt("page");
         regular = Typeface.createFromAsset(getAssets(), "Nunito-Regular.ttf");
         bold = Typeface.createFromAsset(getAssets(), "Nunito-Bold.ttf");
         locked = !repo.prefs.getString("pin", "").isEmpty();
@@ -76,6 +77,19 @@ public final class MainActivity extends Activity {
             render();
             refresh();
         }, 800);
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        state.putInt("page", tab);
+        super.onSaveInstanceState(state);
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent.getBooleanExtra("openChat", false)) {
+            tab = 1;
+            if (ready) render();
+        }
     }
 
     @Override public void onResume() {
@@ -220,7 +234,14 @@ public final class MainActivity extends Activity {
         nav.setVisibility(View.GONE);
         if (locked) { unlock(); return; }
         if (repo.room().isEmpty()) { onboarding(); return; }
-        if (repo.backend.enabled()) SyncJob.schedule(this);
+        if (repo.backend.enabled()) {
+            SyncJob.schedule(this);
+            if (Build.VERSION.SDK_INT >= 33 && active && !repo.prefs.contains("notifications")
+                    && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                repo.prefs.edit().putBoolean("notifications", false).apply();
+                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 11);
+            }
+        }
         nav.setVisibility(View.VISIBLE);
         String[] names = {"Home", "Chat", "Gallery", "Settings"};
         for (int i = 0; i < names.length; i++) {
@@ -405,6 +426,7 @@ public final class MainActivity extends Activity {
                 catch (JSONException error) { next = new JSONObject(); }
             } else repo.prefs.edit().putString("roomInfo", next.toString()).apply();
             List<Event> recent = repo.recent(200);
+            if (!failed) SyncJob.notifyPartnerUpdates(this, repo, recent);
             JSONObject latest = next;
             boolean offline = failed;
             main.post(() -> {
@@ -420,12 +442,6 @@ public final class MainActivity extends Activity {
                 revision = version.toString();
                 info = latest;
                 events = recent;
-                if (active && !recent.isEmpty()) {
-                    long checkpoint = repo.prefs.getLong("notificationCheckpoint", 0);
-                    if (recent.get(0).created > checkpoint) {
-                        repo.prefs.edit().putLong("notificationCheckpoint", recent.get(0).created).apply();
-                    }
-                }
                 if (changed) {
                     pageContent();
                     if (animate && tab == 1 && content.getChildCount() > 1) {
@@ -546,6 +562,18 @@ public final class MainActivity extends Activity {
         }, null);
     }
 
+    private void saveAndDisplay(Event event) {
+        if (!event.room.equals(repo.room())) return;
+        repo.save(event);
+        List<Event> local = repo.recent(200);
+        main.post(() -> {
+            if (!ready || isDestroyed() || locked || !event.room.equals(repo.room())) return;
+            events = local;
+            revision = "";
+            pageContent();
+        });
+    }
+
     private boolean send(String kind, String body) {
         if (body.length() > 1000) { say("Keep messages under 1,000 characters"); return false; }
         boolean privateText = ("text".equals(kind) || "answer".equals(kind)) && repo.prefs.getBoolean("encrypt", false);
@@ -555,7 +583,7 @@ public final class MainActivity extends Activity {
         work(() -> {
             if (privateText) event.body = Privacy.seal(body, current);
             else if ("text".equals(kind) || "answer".equals(kind)) event.body = Privacy.plain(body);
-            repo.save(event);
+            saveAndDisplay(event);
         }, this::refresh);
         return true;
     }
@@ -564,13 +592,13 @@ public final class MainActivity extends Activity {
         typing = label("", 13, false);
         add(dock, typing, 0);
         LinearLayout tools = new LinearLayout(this);
-        cell(tools, button("Photo", paper, () -> new AlertDialog.Builder(this).setTitle("Share a photo")
-                .setItems(new String[]{"Camera & filters", "Choose from phone"}, (dialog, index) -> {
-                    if (index == 0) startActivityForResult(new Intent(this, com.together.app.media.CameraActivity.class)
-                            .putExtra("room", repo.room()), 4);
-                    else pick("image/*", 1);
+        cell(tools, button("Camera", pink, () -> startActivityForResult(
+                new Intent(this, com.together.app.media.CameraActivity.class).putExtra("room", repo.room()), 4)));
+        cell(tools, button("Attach", paper, () -> new AlertDialog.Builder(this).setTitle("Share media")
+                .setItems(new String[]{"Photo", "Video"}, (dialog, index) -> {
+                    if (index == 0) pick("image/*", 1);
+                    else pick("video/mp4", 2);
                 }).show()));
-        cell(tools, button("Video", paper, () -> pick("video/mp4", 2)));
         cell(tools, button(recorder == null ? "Voice" : "Finish", paper, this::voice));
         cell(tools, button("Stickers", lavender, this::stickers));
         add(dock, tools, 0);
@@ -671,15 +699,22 @@ public final class MainActivity extends Activity {
             R.drawable.noto_1f60a, R.drawable.noto_1f319, R.drawable.noto_2600, R.drawable.noto_1f9f8,
             R.drawable.noto_1f97a, R.drawable.noto_1f353, R.drawable.noto_1f49e, R.drawable.noto_2728, R.drawable.noto_1f917};
 
+    private static final String[] STICKER_NAMES = {"Red heart", "Kiss", "Smiling with hearts", "Love letter",
+            "Heart eyes", "Heart hands", "Kiss mark", "Rose", "Two hearts", "Sparkling heart",
+            "Blowing a kiss", "Smile", "Moon", "Sun", "Teddy bear", "Pleading face", "Strawberry",
+            "Revolving hearts", "Sparkles", "Hug"};
+
     private ImageView stickerImage(int index) {
         ImageView image = new ImageView(this);
         image.setImageResource(ART[index]);
-        image.setContentDescription(STICKERS[index]);
+        image.setContentDescription(STICKER_NAMES[index]);
         return image;
     }
 
     private void stickers() {
+        hideKeyboard();
         ScrollView scrollBox = new ScrollView(this);
+        scrollBox.setBackgroundColor(cream);
         LinearLayout grid = column();
         scrollBox.addView(grid);
         AlertDialog picker = new AlertDialog.Builder(this).setTitle("Google Noto stickers").setView(scrollBox)
@@ -849,13 +884,14 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == 4 && result == RESULT_OK && data != null) {
+        if (request == 4 && result == RESULT_OK && data != null && data.hasExtra("file")) {
+            say("Preparing photo…");
             File capture = new File(new File(getCacheDir(), "camera"), data.getStringExtra("file"));
             if (repo.room().isEmpty() || !repo.room().equals(data.getStringExtra("room"))) { capture.delete(); return; }
             Event event = repo.draft("photo", "");
             work(() -> {
                 MediaFiles.saveCapture(this, capture, repo.file(event), data.getIntExtra("filter", 0));
-                repo.save(event);
+                saveAndDisplay(event);
             }, this::refresh);
             return;
         }
@@ -870,7 +906,7 @@ public final class MainActivity extends Activity {
             Event event = repo.draft(request == 1 ? "photo" : "video", "");
             work(() -> {
                 MediaFiles.prepare(this, uri, repo.file(event), request == 2);
-                repo.save(event);
+                saveAndDisplay(event);
             }, this::refresh);
         }
     }
@@ -911,6 +947,23 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void notificationSettings() {
+        Intent settings = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + getPackageName()));
+        if (Build.VERSION.SDK_INT >= 26) {
+            settings = new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName());
+        }
+        try { startActivity(settings); }
+        catch (ActivityNotFoundException error) { say("Open Android settings for Together"); }
+    }
+
+    private View testNotificationButton() {
+        return button("Test notification", lavender, () -> {
+            if (!SyncJob.showAlert(this, true)) notificationSettings();
+        });
+    }
+
     private void settings() {
         heading("Our space", "Make Together feel like yours.");
         add(content, button("Partner name · " + partner(), paper, () -> ask("Partner name", "Pet name",
@@ -939,16 +992,19 @@ public final class MainActivity extends Activity {
             add(content, label(info.isNull("partner") ? "Waiting for your partner" : "Paired", 15, true), 12);
             if (info.isNull("partner")) add(content, button("Invite your partner", pink, this::invite), 6);
             add(content, button("Encrypted text", lavender, this::encryption), 6);
-            boolean alerts = repo.prefs.getBoolean("notifications", false);
+            boolean alerts = repo.prefs.getBoolean("notifications", true);
             add(content, button("Partner notifications · " + (alerts ? "On" : "Off"), paper, () -> {
                 if (!alerts && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
                         != PackageManager.PERMISSION_GRANTED) {
                     requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 11);
                 } else {
                     repo.prefs.edit().putBoolean("notifications", !alerts).apply();
+                    if (alerts) SyncJob.clearAlert(this);
                     render();
                 }
             }), 6);
+            if (alerts) add(content, testNotificationButton(), 6);
+            else add(content, button("Android notification settings", paper, this::notificationSettings), 6);
             add(content, button("Media retention · " + info.optInt("retention_days", 90) + " days", paper,
                     () -> ask("Media retention", "7 to 365 days", String.valueOf(info.optInt("retention_days", 90)), 2, raw -> {
                         try {
@@ -958,6 +1014,7 @@ public final class MainActivity extends Activity {
                         } catch (NumberFormatException error) { say("Enter a number from 7 to 365"); }
                     })), 6);
         }
+        if (!repo.backend.enabled()) add(content, testNotificationButton(), 6);
         add(content, button(repo.backend.enabled() ? "Log out" : "Exit preview", paper, this::logout), 16);
     }
 

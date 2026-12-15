@@ -51,7 +51,7 @@ public final class SyncJob extends JobService {
                 Repository repo = Repository.open(this);
                 if (!repo.backend.enabled() || repo.room().isEmpty()) return;
                 repo.sync();
-                if (token.get() && !foreground) notifyPartnerUpdates(repo);
+                if (token.get()) notifyPartnerUpdates(this, repo, repo.recent(200));
             } catch (Exception error) {
                 failed = true;
             } finally {
@@ -66,37 +66,48 @@ public final class SyncJob extends JobService {
         return true;
     }
 
-    private void notifyPartnerUpdates(Repository repo) {
-        long checkpoint = repo.prefs.getLong("notificationCheckpoint", 0);
-        List<Event> latest = repo.recent(24);
-        if (latest.isEmpty()) return;
-        long newest = latest.get(0).created;
-        if (newest <= checkpoint) return;
-        repo.prefs.edit().putLong("notificationCheckpoint", newest).apply();
-        if (!repo.prefs.getBoolean("notifications", false)) return;
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
-                PackageManager.PERMISSION_GRANTED) return;
-        boolean hasPartnerUpdate = false;
+    public static synchronized void notifyPartnerUpdates(Context context, Repository repo, List<Event> latest) {
+        if (!repo.backend.enabled()) return;
+        long checkpoint = repo.prefs.getLong("partnerCheckpoint", 0);
         for (Event event : latest) {
-            if (event.created <= checkpoint) break;
-            if (!repo.user().equals(event.sender)) {
-                hasPartnerUpdate = true;
-                break;
+            if (event.created <= checkpoint) return;
+            if (event.pending || repo.user().equals(event.sender) || !repo.room().equals(event.room)) continue;
+            if (repo.prefs.contains("partnerCheckpoint") && repo.prefs.getBoolean("notifications", true)) {
+                showAlert(context, false);
             }
+            repo.prefs.edit().putLong("partnerCheckpoint", event.created).apply();
+            return;
         }
-        if (!hasPartnerUpdate) return;
-        NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (!repo.prefs.contains("partnerCheckpoint")) repo.prefs.edit().putLong("partnerCheckpoint", 0).apply();
+    }
+
+    public static void clearAlert(Context context) {
+        NotificationManager manager = (NotificationManager) context.getSystemService(NOTIFICATION_SERVICE);
+        manager.cancel(NOTIFICATION);
+    }
+
+    public static boolean showAlert(Context context, boolean test) {
+        if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) return false;
+        NotificationManager manager = (NotificationManager) context.getSystemService(NOTIFICATION_SERVICE);
+        if (Build.VERSION.SDK_INT >= 24 && !manager.areNotificationsEnabled()) return false;
         Notification.Builder builder;
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(new NotificationChannel(CHANNEL, "Partner updates", NotificationManager.IMPORTANCE_DEFAULT));
-            builder = new Notification.Builder(this, CHANNEL);
+            if (manager.getNotificationChannel(CHANNEL).getImportance() == NotificationManager.IMPORTANCE_NONE) return false;
+            builder = new Notification.Builder(context, CHANNEL);
         } else {
-            builder = new Notification.Builder(this);
+            builder = new Notification.Builder(context);
         }
-        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class),
+        Intent intent = new Intent(context, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra("openChat", true);
+        PendingIntent open = PendingIntent.getActivity(context, 0, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         manager.notify(NOTIFICATION, builder.setSmallIcon(R.drawable.heart).setContentTitle("Together")
-                .setContentText("You have a new update").setVisibility(Notification.VISIBILITY_SECRET)
+                .setContentText(test ? "Test notification" : "You have a new update")
+                .setVisibility(Notification.VISIBILITY_SECRET)
                 .setAutoCancel(true).setContentIntent(open).build());
+        return true;
     }
 }
